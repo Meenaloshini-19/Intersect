@@ -1,15 +1,41 @@
 import { prisma } from "@/lib/prisma";
+import { getSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import BdmSelector from "@/components/BdmSelector";
 import Link from "next/link";
 import { AlertCircle, PhoneCall, TrendingDown, Star, MapPin } from "lucide-react";
 import { Suspense } from "react";
 
-// 1. THIS IS THE INNER COMPONENT: It safely handles the database and URL params
+// 1. THIS IS THE INNER COMPONENT: It safely handles auth, database, and URL params
 async function Dashboard({ paramsPromise }: { paramsPromise: Promise<{ bdm?: string }> }) {
+  const session = await getSession();
+  if (!session) {
+    redirect("/login");
+  }
+
   const params = await paramsPromise;
-  
-  const bdms = await prisma.bDM.findMany({ orderBy: { name: 'asc' } });
-  const selectedBdmCode = params.bdm || "";
+
+  // Enforce strict data isolation:
+  // - BDMs can ONLY ever view their own allocated outlets (ignore ?bdm= tampering)
+  // - Managers can inspect any BDM territory via ?bdm=
+  const selectedBdmCode =
+    session.role === "bdm" ? session.bdmCode || "" : params.bdm || "";
+
+  const bdms =
+    session.role === "manager"
+      ? await prisma.bDM.findMany({
+          orderBy: { name: "asc" },
+          select: { code: true, name: true, territory: true },
+        })
+      : [];
+
+  const ownBdm =
+    session.role === "bdm" && session.bdmCode
+      ? await prisma.bDM.findUnique({
+          where: { code: session.bdmCode },
+          select: { name: true, territory: true },
+        })
+      : null;
 
   type OutletSummary = {
     code: string;
@@ -86,13 +112,20 @@ async function Dashboard({ paramsPromise }: { paramsPromise: Promise<{ bdm?: str
 
   return (
     <>
-      <BdmSelector bdms={bdms} />
+      <BdmSelector
+        role={session.role}
+        userName={ownBdm?.name || session.name}
+        userTerritory={ownBdm?.territory}
+        bdms={bdms}
+      />
       
       <div className="max-w-6xl mx-auto p-4 md:p-6">
         {!selectedBdmCode ? (
           <div className="text-center text-slate-500 mt-20 flex flex-col items-center">
             <MapPin size={48} className="text-slate-300 mb-4" />
-            <p className="text-base">Please select your name above to view your route.</p>
+            <p className="text-base">
+              Please select a BDM territory above to inspect their route.
+            </p>
           </div>
         ) : (
           <>

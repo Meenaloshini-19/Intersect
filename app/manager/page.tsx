@@ -1,5 +1,8 @@
 import { prisma } from "@/lib/prisma";
+import { getSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import Link from "next/link";
+import LogoutButton from "@/components/LogoutButton";
 import { Suspense } from "react";
 import {
   ArrowLeft,
@@ -83,6 +86,14 @@ function LocationBadge({
 }
 
 async function ManagerContent() {
+  const session = await getSession();
+  if (!session) {
+    redirect("/login");
+  }
+  if (session.role !== "manager") {
+    redirect("/");
+  }
+
   const [bdms, outlets, recentVisits, totalVisitsCount, flaggedCount, shortVisitCount] =
     await Promise.all([
       prisma.bDM.findMany({ orderBy: { name: "asc" } }),
@@ -395,12 +406,15 @@ export default function ManagerPage() {
               </p>
             </div>
           </div>
-          <Link
-            href="/"
-            className="text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 rounded-lg"
-          >
-            BDM View
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/"
+              className="text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 rounded-lg transition-colors"
+            >
+              Inspect Routes
+            </Link>
+            <LogoutButton />
+          </div>
         </div>
       </header>
 

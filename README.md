@@ -46,8 +46,13 @@ npm run dev
 ```
 
 Open:
-- **BDM view:** `http://localhost:3000`
-- **Manager view:** `http://localhost:3000/manager`
+- **Sign in:** `http://localhost:3000/login`
+- **BDM view:** `http://localhost:3000` (locked to the signed-in BDM's allocated territory)
+- **Manager view:** `http://localhost:3000/manager` (manager role only)
+
+#### Default Demo Credentials (override via `.env`)
+- **BDM:** any BDM code (e.g. `BDM001`) / `beatsheet123` (`BDM_DEFAULT_PASSWORD`)
+- **Manager:** `manager` (`MANAGER_USERNAME`) / `manager123` (`MANAGER_PASSWORD`)
 
 > **Tip:** On desktop browsers, the camera button opens a normal file picker so you can upload any sample image to walk through the full photo-watermark → checkout → `/manager` verification flow.
 

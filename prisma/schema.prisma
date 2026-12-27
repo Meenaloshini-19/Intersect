@@ -8,12 +8,13 @@ datasource db {
 }
 
 model BDM {
-  code      String   @id
-  name      String
-  territory String
-  phone     String?
-  joined    DateTime?
-  outlets   Outlet[]
+  code         String    @id
+  name         String
+  territory    String
+  phone        String?
+  joined       DateTime?
+  passwordHash String?
+  outlets      Outlet[]
 }
 
 model Outlet {

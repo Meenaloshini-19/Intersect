@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import csv from 'csv-parser';
 import { parse, isValid } from 'date-fns';
+import { hashPassword } from '../lib/auth';
 
 const prisma = new PrismaClient();
 
@@ -57,6 +58,7 @@ async function main() {
   const visits = await readCSV('visit-log.csv');
 
   console.log("Seeding BDMs...");
+  const defaultBdmPassword = process.env.BDM_DEFAULT_PASSWORD || "beatsheet123";
   for (const b of bdms) {
     try {
       await prisma.bDM.create({
@@ -65,7 +67,8 @@ async function main() {
           name: b['Name'],
           territory: b['Territory'],
           phone: b['Phone'] || null,
-          joined: parseRobustDate(b['Joined'])
+          joined: parseRobustDate(b['Joined']),
+          passwordHash: hashPassword(defaultBdmPassword),
         }
       });
     } catch (e) { }

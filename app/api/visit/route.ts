@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
+import { getSession } from "@/lib/auth";
 import {
   evaluateLocationStatus,
   haversineMeters,
@@ -30,10 +31,24 @@ interface VisitPostBody {
 
 export async function POST(req: Request) {
   try {
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json(
+        { success: false, error: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    if (session.role !== "bdm" || !session.bdmCode) {
+      return NextResponse.json(
+        { success: false, error: "Only BDMs can submit visit check-ins" },
+        { status: 403 }
+      );
+    }
+
     const body = (await req.json()) as VisitPostBody;
     const {
       outletCode,
-      bdmCode,
       remarks,
       purpose,
       photoBase64,
@@ -68,6 +83,13 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { success: false, error: "Outlet not found" },
         { status: 404 }
+      );
+    }
+
+    if (outlet.bdmCode !== session.bdmCode) {
+      return NextResponse.json(
+        { success: false, error: "You are not assigned to this outlet" },
+        { status: 403 }
       );
     }
 
@@ -137,7 +159,7 @@ export async function POST(req: Request) {
       data: {
         id: visitId,
         outletCode: outlet.code,
-        bdmCode: bdmCode || outlet.bdmCode || "UNASSIGNED",
+        bdmCode: session.bdmCode,
         visitDate: new Date(),
         checkIn: checkIn || null,
         duration: parsedDuration,
