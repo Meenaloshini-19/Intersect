@@ -167,7 +167,7 @@ async function ManagerContent() {
   });
 
   return (
-    <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6">
+    <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6">
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
@@ -383,7 +383,7 @@ export default function ManagerPage() {
   return (
     <main className="min-h-screen bg-slate-50 font-sans pb-12">
       <header className="bg-slate-900 text-white p-4 shadow-md sticky top-0 z-50">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Link href="/" className="text-slate-300 hover:text-white">
               <ArrowLeft size={22} />

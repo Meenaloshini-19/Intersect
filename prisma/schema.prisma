@@ -40,6 +40,9 @@ model Outlet {
   
   billingRecords      BillingRecord[]
   visitLogs           VisitLog[]
+
+  @@index([bdmCode])
+  @@index([normalizedTerritory])
 }
 
 model BillingRecord {
@@ -49,6 +52,8 @@ model BillingRecord {
   units      Int
   value      Float
   outlet     Outlet   @relation(fields: [outletCode], references: [code])
+
+  @@index([outletCode, month(sort: Desc)])
 }
 
 model VisitLog {
@@ -72,4 +77,9 @@ model VisitLog {
   checklistJson     String?
 
   outlet            Outlet   @relation(fields: [outletCode], references: [code])
+
+  @@index([outletCode, visitDate(sort: Desc)])
+  @@index([visitDate(sort: Desc)])
+  @@index([bdmCode])
+  @@index([locationStatus])
 }
