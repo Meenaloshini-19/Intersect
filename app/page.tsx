@@ -1,10 +1,8 @@
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import BdmSelector from "@/components/BdmSelector";
 import Link from "next/link";
 import { AlertCircle, PhoneCall, TrendingDown, Star, MapPin } from "lucide-react";
 import { Suspense } from "react";
-
-const prisma = new PrismaClient();
 
 // 1. THIS IS THE INNER COMPONENT: It safely handles the database and URL params
 async function Dashboard({ paramsPromise }: { paramsPromise: Promise<{ bdm?: string }> }) {
@@ -13,7 +11,19 @@ async function Dashboard({ paramsPromise }: { paramsPromise: Promise<{ bdm?: str
   const bdms = await prisma.bDM.findMany({ orderBy: { name: 'asc' } });
   const selectedBdmCode = params.bdm || "";
 
-  let outlets: any[] = [];
+  type OutletSummary = {
+    code: string;
+    name: string;
+    town: string;
+    type: string;
+    status: string;
+    isVip: boolean;
+    requiresCallFirst: boolean;
+    isCollectionPending: boolean;
+    billingDropAlert: boolean;
+  };
+
+  let outlets: OutletSummary[] = [];
   if (selectedBdmCode) {
     outlets = await prisma.outlet.findMany({
       where: { bdmCode: selectedBdmCode },
@@ -26,7 +36,7 @@ async function Dashboard({ paramsPromise }: { paramsPromise: Promise<{ bdm?: str
   const standardActive = outlets.filter(o => o.status.toLowerCase() === 'active' && !vipAttention.includes(o));
   const dormant = outlets.filter(o => o.status.toLowerCase() !== 'active');
 
-  const OutletCard = ({ outlet }: { outlet: any }) => (
+  const OutletCard = ({ outlet }: { outlet: OutletSummary }) => (
     <Link href={`/outlet/${outlet.code}`} className={`block bg-white rounded-xl p-4 shadow-sm border-l-4 ${outlet.isVip ? 'border-amber-500' : 'border-blue-500'} mb-3 active:scale-95 transition-transform`}>
       <div className="flex justify-between items-start">
         <div>

@@ -52,15 +52,24 @@ model BillingRecord {
 }
 
 model VisitLog {
-  id         String   @id 
-  bdmCode    String
-  outletCode String
-  visitDate  DateTime
-  checkIn    String?
-  duration   Int?
-  purpose    String?
-  remarks    String?
-  photoData  String?  
+  id                String   @id
+  bdmCode           String
+  outletCode        String
+  visitDate         DateTime
+  checkIn           String?
+  duration          Int?
+  purpose           String?
+  remarks           String?
+  photoData         String?
 
-  outlet     Outlet   @relation(fields: [outletCode], references: [code])
+  // Structured verification & checkout fields
+  checkInLat        Float?
+  checkInLng        Float?
+  distanceMeters    Int?
+  locationStatus    String?
+  nearbyOutletCount Int?
+  unitsLocked       Int?
+  checklistJson     String?
+
+  outlet            Outlet   @relation(fields: [outletCode], references: [code])
 }

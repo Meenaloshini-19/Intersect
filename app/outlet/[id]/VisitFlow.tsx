@@ -1,25 +1,116 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { Phone, ArrowLeft, Star, AlertCircle, MapPin, Camera, CheckCircle2, Store, UserX } from "lucide-react";
+import { useState, useRef, useMemo } from "react";
+import {
+  Phone,
+  ArrowLeft,
+  Star,
+  AlertCircle,
+  MapPin,
+  Camera,
+  CheckCircle2,
+  Store,
+  UserX,
+  TrendingUp,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { buildVisitFocusPoints, formatCurrency, type FocusPriority } from "@/lib/visitFocus";
+import {
+  buildVisitFocusPoints,
+  formatCurrency,
+  type FocusPriority,
+  type BillingRecordLike,
+  type VisitLogLike,
+} from "@/lib/visitFocus";
 
-export default function VisitFlow({ outlet }: { outlet: any }) {
+interface VisitFlowOutlet {
+  code: string;
+  name: string;
+  type: string;
+  town: string;
+  ownerName: string;
+  phone: string | null;
+  creditDays: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  status: string;
+  isVip: boolean;
+  requiresCallFirst: boolean;
+  isCollectionPending: boolean;
+  billingDropAlert: boolean;
+  bdmCode: string | null;
+  billingRecords: BillingRecordLike[];
+  visitLogs: VisitLogLike[];
+}
+
+interface GpsFix {
+  lat: number | null;
+  lng: number | null;
+  label: string;
+}
+
+function formatShortMonth(monthStr: string): string {
+  const [year, month] = monthStr.split("-");
+  if (!year || !month) return monthStr;
+  const date = new Date(Number(year), Number(month) - 1, 1);
+  if (Number.isNaN(date.getTime())) return monthStr;
+  return date.toLocaleDateString("en-IN", { month: "short" });
+}
+
+export default function VisitFlow({
+  outlet,
+  nearbyOutletCount,
+}: {
+  outlet: VisitFlowOutlet;
+  nearbyOutletCount: number;
+}) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<"cheatsheet" | "preview" | "checkout">("cheatsheet");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [photoData, setPhotoData] = useState<string | null>(null);
+  const [gpsFix, setGpsFix] = useState<GpsFix>({
+    lat: null,
+    lng: null,
+    label: "Location: Unavailable",
+  });
+  const [checkInTime, setCheckInTime] = useState<string | null>(null);
+  const [checkInMs, setCheckInMs] = useState<number | null>(null);
 
-  // Form State
+  const lastVisit = outlet.visitLogs[0];
+  const focusPoints = useMemo(() => buildVisitFocusPoints(outlet), [outlet]);
+
+  // Aggregate billing by month in chronological order for the 6-month trend chart
+  const monthlySeries = useMemo(() => {
+    const byMonth = new Map<string, { month: string; value: number; units: number }>();
+    for (const rec of outlet.billingRecords) {
+      const existing = byMonth.get(rec.month);
+      if (existing) {
+        existing.value += rec.value;
+        existing.units += rec.units;
+      } else {
+        byMonth.set(rec.month, {
+          month: rec.month,
+          value: rec.value,
+          units: rec.units,
+        });
+      }
+    }
+    return Array.from(byMonth.values()).sort((a, b) => a.month.localeCompare(b.month));
+  }, [outlet.billingRecords]);
+
+  const totalValue = monthlySeries.reduce((sum, rec) => sum + rec.value, 0);
+  const maxMonthValue = Math.max(...monthlySeries.map((m) => m.value), 1);
+
+  // Form state — checklist is synced directly to the personalized focus points
+  const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const [remarks, setRemarks] = useState("");
   const [units, setUnits] = useState("");
 
-  const lastVisit = outlet.visitLogs[0];
-  const totalValue = outlet.billingRecords.reduce((sum: number, rec: any) => sum + rec.value, 0);
-  const focusPoints = buildVisitFocusPoints(outlet);
+  const toggleChecklistItem = (id: string) => {
+    setCheckedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const priorityStyles: Record<FocusPriority, { badge: string; dot: string }> = {
     urgent: {
@@ -40,22 +131,34 @@ export default function VisitFlow({ outlet }: { outlet: any }) {
     },
   };
 
+  const backHref = outlet.bdmCode ? `/?bdm=${outlet.bdmCode}` : "/";
+
   // 1. Get GPS Location safely (3-second timeout so it never freezes)
-  const getSafeLocation = async () => {
+  const getSafeLocation = async (): Promise<GpsFix> => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      return { lat: null, lng: null, label: "Location: Unavailable" };
+    }
     try {
-      const coords = await Promise.race([
-        new Promise<string>((resolve, reject) => {
+      const fix = await Promise.race<GpsFix>([
+        new Promise<GpsFix>((resolve, reject) => {
           navigator.geolocation.getCurrentPosition(
-            (pos) => resolve(`${pos.coords.latitude.toFixed(4)}°N, ${pos.coords.longitude.toFixed(4)}°E`),
+            (pos) =>
+              resolve({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                label: `${pos.coords.latitude.toFixed(4)}°N, ${pos.coords.longitude.toFixed(4)}°E`,
+              }),
             (err) => reject(err),
-            { enableHighAccuracy: false, maximumAge: 10000 }
+            { enableHighAccuracy: true, maximumAge: 10000 }
           );
         }),
-        new Promise<string>((_, reject) => setTimeout(() => reject(new Error("Timeout")), 3000))
+        new Promise<GpsFix>((_, reject) =>
+          setTimeout(() => reject(new Error("Timeout")), 3000)
+        ),
       ]);
-      return coords as string;
-    } catch (error) {
-      return "Location: Unavailable";
+      return fix;
+    } catch {
+      return { lat: null, lng: null, label: "Location: Unavailable" };
     }
   };
 
@@ -64,39 +167,55 @@ export default function VisitFlow({ outlet }: { outlet: any }) {
     const file = e.target.files?.[0];
     if (!file) return;
     setIsProcessing(true);
+    setSubmitError(null);
 
-    const locationStr = await getSafeLocation();
-    const timestamp = new Date().toLocaleString('en-IN');
-    
+    const now = new Date();
+    setCheckInMs(now.getTime());
+    setCheckInTime(
+      now.toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+    );
+
+    const fix = await getSafeLocation();
+    setGpsFix(fix);
+    const timestamp = now.toLocaleString("en-IN");
+
     const reader = new FileReader();
     reader.onload = (event) => {
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement("canvas");
-        const MAX_WIDTH = 800; // Compress image to 800px max width
-        const scaleSize = MAX_WIDTH / img.width;
-        canvas.width = MAX_WIDTH;
-        canvas.height = img.height * scaleSize;
+        const MAX_WIDTH = 800;
+        const scaleSize = Math.min(1, MAX_WIDTH / img.width);
+        canvas.width = Math.round(img.width * scaleSize);
+        canvas.height = Math.round(img.height * scaleSize);
 
         const ctx = canvas.getContext("2d");
-        if (!ctx) return;
+        if (!ctx) {
+          setIsProcessing(false);
+          return;
+        }
 
-        // Draw compressed image
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-        // Add Watermark Banner at the bottom
-        ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
         ctx.fillRect(0, canvas.height - 40, canvas.width, 40);
-        
-        ctx.fillStyle = "white";
-        ctx.font = "14px Arial";
-        ctx.fillText(`BDM: ${outlet.bdmCode} | ${timestamp} | ${locationStr}`, 10, canvas.height - 15);
 
-        // Convert back to base64 JPEG
+        ctx.fillStyle = "white";
+        ctx.font = "13px Arial";
+        ctx.fillText(
+          `BDM: ${outlet.bdmCode || "N/A"} | ${timestamp} | ${fix.label}`,
+          10,
+          canvas.height - 15
+        );
+
         const finalBase64 = canvas.toDataURL("image/jpeg", 0.7);
         setPhotoData(finalBase64);
         setIsProcessing(false);
-        setStep("preview"); // Move to escape hatch screen
+        setStep("preview");
       };
       img.src = event.target?.result as string;
     };
@@ -106,46 +225,99 @@ export default function VisitFlow({ outlet }: { outlet: any }) {
   // 3. Save Visit (Used by Escape Hatches AND Checkout)
   const submitVisit = async (customRemark?: string) => {
     setIsProcessing(true);
-    const finalRemark = customRemark || `${remarks} | Units Locked: ${units || 0}`;
-    
-    await fetch("/api/visit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        outletCode: outlet.code,
-        bdmCode: outlet.bdmCode,
-        remarks: finalRemark,
-        photoBase64: photoData
-      })
-    });
+    setSubmitError(null);
 
-    router.push(`/?bdm=${outlet.bdmCode}`); // Go back to radar
+    const isEscapeHatch = Boolean(customRemark);
+    const unitsNum = units.trim() ? Number.parseInt(units, 10) : null;
+    const durationMins =
+      checkInMs !== null ? Math.max(0, Math.round((Date.now() - checkInMs) / 60000)) : null;
+
+    const checklistPayload = isEscapeHatch
+      ? []
+      : focusPoints.map((pt) => ({
+          id: pt.id,
+          label: pt.label,
+          text: pt.text,
+          checked: Boolean(checkedIds[pt.id]),
+        }));
+
+    try {
+      const res = await fetch("/api/visit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          outletCode: outlet.code,
+          bdmCode: outlet.bdmCode,
+          purpose: isEscapeHatch ? "Follow up" : "Routine visit",
+          remarks: customRemark ?? remarks.trim(),
+          photoBase64: photoData,
+          checkIn: checkInTime,
+          duration: durationMins,
+          checkInLat: gpsFix.lat,
+          checkInLng: gpsFix.lng,
+          unitsLocked:
+            !isEscapeHatch && unitsNum !== null && Number.isFinite(unitsNum)
+              ? unitsNum
+              : null,
+          checklist: checklistPayload,
+        }),
+      });
+
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(errData?.error || "Could not save visit. Please try again.");
+      }
+
+      router.push(backHref);
+      router.refresh();
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Network error while saving visit."
+      );
+      setIsProcessing(false);
+    }
   };
+
+  const completedCount = focusPoints.filter((pt) => checkedIds[pt.id]).length;
+  const needsSignboardNote =
+    nearbyOutletCount > 0 || outlet.latitude === null || outlet.longitude === null;
 
   return (
     <main className="min-h-screen bg-slate-50 font-sans pb-24">
       {/* Header */}
       <header className="bg-slate-900 text-white p-4 sticky top-0 z-50 flex items-center gap-3 shadow-md">
-        <Link href={`/?bdm=${outlet.bdmCode}`} className="text-slate-300 hover:text-white">
+        <Link href={backHref} className="text-slate-300 hover:text-white">
           <ArrowLeft size={24} />
         </Link>
         <div className="flex-1 overflow-hidden">
           <h1 className="font-bold text-lg leading-tight truncate">{outlet.name}</h1>
-          <p className="text-xs text-slate-400 truncate">{outlet.ownerName} • {outlet.type}</p>
+          <p className="text-xs text-slate-400 truncate">
+            {outlet.ownerName} • {outlet.type}
+          </p>
         </div>
-        <a href={`tel:${outlet.phone || ""}`} className="bg-blue-600 p-2 rounded-full shadow-lg active:scale-95 transition-transform shrink-0">
+        <a
+          href={`tel:${outlet.phone || ""}`}
+          className="bg-blue-600 p-2 rounded-full shadow-lg active:scale-95 transition-transform shrink-0"
+        >
           <Phone size={20} className="fill-white" />
         </a>
       </header>
 
-      <div className="p-4 max-w-md mx-auto space-y-6">
-        
+      <div className="p-4 max-w-md mx-auto space-y-5">
+        {submitError && (
+          <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-xl">
+            {submitError}
+          </div>
+        )}
+
         {/* --- STEP 1: CHEAT SHEET --- */}
         {step === "cheatsheet" && (
           <>
             <section className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
               <div className="bg-slate-100 p-3 border-b border-slate-200 flex justify-between items-center">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Store Context</span>
+                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                  Store Context
+                </span>
                 {outlet.isVip && (
                   <span className="flex items-center gap-1 bg-amber-100 text-amber-700 text-xs px-2 py-1 rounded-full font-bold">
                     <Star size={12} fill="currentColor" /> VIP
@@ -155,22 +327,92 @@ export default function VisitFlow({ outlet }: { outlet: any }) {
               <div className="p-4 space-y-4">
                 <div className="flex justify-between items-center pb-3 border-b border-slate-100">
                   <span className="text-slate-500 text-sm">6-Month Value</span>
-                  <span className="font-bold text-slate-800 text-lg">{formatCurrency(totalValue)}</span>
+                  <span className="font-bold text-slate-800 text-lg">
+                    {formatCurrency(totalValue)}
+                  </span>
                 </div>
                 <div className="flex justify-between items-center pb-3 border-b border-slate-100">
                   <span className="text-slate-500 text-sm">Credit Days</span>
-                  <span className="font-bold text-slate-800">{outlet.creditDays || "COD"}</span>
+                  <span className="font-bold text-slate-800">
+                    {outlet.creditDays || "COD"}
+                  </span>
                 </div>
+
+                {/* 6-Month Billing Trend Chart */}
+                <div className="pt-1">
+                  <p className="text-xs text-slate-500 font-semibold flex items-center gap-1 mb-2.5">
+                    <TrendingUp size={13} /> 6-Month Billing Trend
+                  </p>
+                  {monthlySeries.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic bg-slate-50 p-3 rounded-lg border border-slate-100">
+                      No billing recorded in the last 6 months.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-6 gap-2 items-end h-28 bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                      {monthlySeries.map((m, idx) => {
+                        const heightPct = Math.max(
+                          m.value > 0 ? 12 : 4,
+                          Math.round((m.value / maxMonthValue) * 100)
+                        );
+                        const isLatest = idx === monthlySeries.length - 1;
+                        return (
+                          <div
+                            key={m.month}
+                            className="flex flex-col items-center justify-end h-full gap-1"
+                          >
+                            <span className="text-[9px] font-semibold text-slate-500 leading-none">
+                              {formatCurrency(m.value)}
+                            </span>
+                            <div
+                              className={`w-full rounded-t-md transition-all ${
+                                isLatest ? "bg-blue-600" : "bg-blue-300"
+                              }`}
+                              style={{ height: `${heightPct}%` }}
+                              title={`${m.month}: ${m.units} units (${formatCurrency(m.value)})`}
+                            />
+                            <span className="text-[10px] font-medium text-slate-600 leading-none">
+                              {formatShortMonth(m.month)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 {lastVisit && (
                   <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
                     <p className="text-xs text-slate-500 mb-1 font-semibold flex items-center gap-1">
-                      <MapPin size={12}/> Last Visit: {new Date(lastVisit.visitDate).toLocaleDateString()}
+                      <MapPin size={12} /> Last Visit:{" "}
+                      {new Date(lastVisit.visitDate).toLocaleDateString("en-IN")}
                     </p>
-                    <p className="text-sm text-slate-700 italic">"{lastVisit.remarks || "No remarks"}"</p>
+                    <p className="text-sm text-slate-700 italic">
+                      &ldquo;{lastVisit.remarks || "No remarks"}&rdquo;
+                    </p>
                   </div>
                 )}
               </div>
             </section>
+
+            {needsSignboardNote && (
+              <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl text-amber-900 text-xs flex items-start gap-2">
+                <MapPin size={15} className="shrink-0 mt-0.5 text-amber-600" />
+                <span>
+                  {nearbyOutletCount > 0 ? (
+                    <>
+                      <strong>Nearby outlets alert:</strong> {nearbyOutletCount}{" "}
+                      {nearbyOutletCount === 1 ? "other outlet is" : "other outlets are"} within
+                      100m. Include the shop signboard clearly in your check-in photo.
+                    </>
+                  ) : (
+                    <>
+                      <strong>No GPS coordinates on file</strong> for this outlet. Include the
+                      shop signboard clearly in your check-in photo.
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
 
             <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl text-blue-900 shadow-inner">
               <div className="flex items-center justify-between mb-3">
@@ -178,7 +420,8 @@ export default function VisitFlow({ outlet }: { outlet: any }) {
                   <AlertCircle size={16} /> Focus for this visit:
                 </h3>
                 <span className="text-[11px] font-medium text-blue-700/80">
-                  {focusPoints.length} tailored {focusPoints.length === 1 ? "point" : "points"}
+                  {focusPoints.length} tailored{" "}
+                  {focusPoints.length === 1 ? "point" : "points"}
                 </span>
               </div>
               <ul className="space-y-2.5">
@@ -207,19 +450,40 @@ export default function VisitFlow({ outlet }: { outlet: any }) {
 
         {/* --- STEP 2: PHOTO PREVIEW & ESCAPE HATCHES --- */}
         {step === "preview" && photoData && (
-          <div className="space-y-4 animate-in fade-in zoom-in duration-300">
-            <img src={photoData} alt="Check-in Proof" className="w-full rounded-xl shadow-md border-4 border-white" />
-            
-            <button onClick={() => setStep("checkout")} className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl shadow flex justify-center items-center gap-2 active:bg-blue-700">
+          <div className="space-y-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photoData}
+              alt="Check-in Proof"
+              className="w-full rounded-xl shadow-md border-4 border-white"
+            />
+            {checkInTime && (
+              <p className="text-xs text-center text-slate-500">
+                Checked in at <strong>{checkInTime}</strong> &bull; {gpsFix.label}
+              </p>
+            )}
+
+            <button
+              onClick={() => setStep("checkout")}
+              className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl shadow flex justify-center items-center gap-2 active:bg-blue-700"
+            >
               <CheckCircle2 size={20} /> Shop Open - Continue Visit
             </button>
-            
+
             <div className="grid grid-cols-2 gap-3 mt-4">
-              <button onClick={() => submitVisit("Shop closed")} className="bg-white border border-slate-300 text-slate-700 font-bold py-3 rounded-xl shadow-sm flex flex-col items-center gap-1 active:bg-slate-100">
-                <Store size={20} className="text-red-500"/> Shop Closed
+              <button
+                onClick={() => submitVisit("Shop closed")}
+                disabled={isProcessing}
+                className="bg-white border border-slate-300 text-slate-700 font-bold py-3 rounded-xl shadow-sm flex flex-col items-center gap-1 active:bg-slate-100 disabled:opacity-60"
+              >
+                <Store size={20} className="text-red-500" /> Shop Closed
               </button>
-              <button onClick={() => submitVisit("Owner not available")} className="bg-white border border-slate-300 text-slate-700 font-bold py-3 rounded-xl shadow-sm flex flex-col items-center gap-1 active:bg-slate-100">
-                <UserX size={20} className="text-orange-500"/> Owner Away
+              <button
+                onClick={() => submitVisit("Owner not available")}
+                disabled={isProcessing}
+                className="bg-white border border-slate-300 text-slate-700 font-bold py-3 rounded-xl shadow-sm flex flex-col items-center gap-1 active:bg-slate-100 disabled:opacity-60"
+              >
+                <UserX size={20} className="text-orange-500" /> Owner Away
               </button>
             </div>
           </div>
@@ -227,51 +491,90 @@ export default function VisitFlow({ outlet }: { outlet: any }) {
 
         {/* --- STEP 3: CHECKOUT --- */}
         {step === "checkout" && (
-          <div className="space-y-4 animate-in slide-in-from-right duration-300">
-            <h2 className="font-bold text-slate-800 mb-4 text-lg">Wrap up visit</h2>
-            
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-4">
-              <label className="flex items-center gap-3">
-                <input type="checkbox" className="w-5 h-5 rounded text-blue-600 focus:ring-blue-500" defaultChecked />
-                <span className="text-sm text-slate-700 font-medium">Display & branding norms checked</span>
-              </label>
-              
-              {outlet.billingDropAlert && (
-                <label className="flex items-center gap-3 border-t border-slate-100 pt-4">
-                  <input type="checkbox" className="w-5 h-5 rounded text-blue-600 focus:ring-blue-500" />
-                  <span className="text-sm text-slate-700 font-medium">Discussed reasons for recent billing drop</span>
-                </label>
-              )}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-slate-800 text-lg">Wrap up visit</h2>
+              <span className="text-xs font-semibold text-slate-500 bg-slate-200/80 px-2.5 py-1 rounded-full">
+                {completedCount} / {focusPoints.length} done
+              </span>
+            </div>
 
-              {outlet.isCollectionPending && (
-                <label className="flex items-center gap-3 border-t border-slate-100 pt-4">
-                  <input type="checkbox" className="w-5 h-5 border-red-300 rounded text-red-600 focus:ring-red-500" />
-                  <span className="text-sm font-bold text-red-600">Payment collected / Action taken</span>
+            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+              {focusPoints.map((point, idx) => (
+                <label
+                  key={point.id}
+                  className={`flex items-start gap-3 cursor-pointer ${
+                    idx > 0 ? "border-t border-slate-100 pt-3" : ""
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(checkedIds[point.id])}
+                    onChange={() => toggleChecklistItem(point.id)}
+                    className="w-5 h-5 mt-0.5 rounded text-blue-600 focus:ring-blue-500 shrink-0"
+                  />
+                  <div className="text-sm text-slate-700 leading-snug">
+                    <span
+                      className={`inline-block text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded border mr-1.5 align-middle ${priorityStyles[point.priority].badge}`}
+                    >
+                      {point.label}
+                    </span>
+                    <span>{point.text}</span>
+                  </div>
                 </label>
-              )}
+              ))}
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Next Order Locked (Units)</label>
-                <input type="number" value={units} onChange={(e)=>setUnits(e.target.value)} placeholder="0" className="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-lg font-bold text-slate-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none" />
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-2">
+                  Next Order Locked (Units)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={units}
+                  onChange={(e) => setUnits(e.target.value)}
+                  placeholder="0"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-lg font-bold text-slate-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none"
+                />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Quick Remarks</label>
+                <label className="block text-xs font-bold text-slate-500 uppercase mb-2">
+                  Quick Remarks
+                </label>
                 <div className="flex flex-wrap gap-2 mb-3">
-                  {["Will order next week", "Asked for better margin", "Discussed scheme"].map(chip => (
-                    <button key={chip} onClick={() => setRemarks(chip)} className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-full border border-slate-200 transition-colors">
+                  {[
+                    "Will order next week",
+                    "Asked for better margin",
+                    "Discussed scheme",
+                  ].map((chip) => (
+                    <button
+                      type="button"
+                      key={chip}
+                      onClick={() => setRemarks(chip)}
+                      className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-full border border-slate-200 transition-colors"
+                    >
                       {chip}
                     </button>
                   ))}
                 </div>
-                <textarea value={remarks} onChange={(e)=>setRemarks(e.target.value)} placeholder="Additional remarks..." className="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none h-20" />
+                <textarea
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  placeholder="Additional remarks..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none h-20"
+                />
               </div>
             </div>
 
-            <button onClick={() => submitVisit()} disabled={isProcessing} className="w-full bg-green-600 active:bg-green-700 text-white font-bold py-4 rounded-xl shadow-lg mt-6 flex justify-center items-center disabled:opacity-70">
-               {isProcessing ? "SAVING..." : "COMPLETE VISIT"}
+            <button
+              onClick={() => submitVisit()}
+              disabled={isProcessing}
+              className="w-full bg-green-600 active:bg-green-700 text-white font-bold py-4 rounded-xl shadow-lg mt-6 flex justify-center items-center disabled:opacity-70"
+            >
+              {isProcessing ? "SAVING..." : "COMPLETE VISIT"}
             </button>
           </div>
         )}
@@ -280,14 +583,32 @@ export default function VisitFlow({ outlet }: { outlet: any }) {
       {/* Floating Action Button (Only on Cheat Sheet) */}
       {step === "cheatsheet" && (
         <div className="fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-slate-100 to-transparent flex justify-center">
-          <button onClick={() => fileInputRef.current?.click()} disabled={isProcessing} className="w-full max-w-md bg-blue-600 active:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-xl flex items-center justify-center gap-2 transition-transform active:scale-95 disabled:opacity-70">
-            {isProcessing ? <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div> : <><Camera size={24} /><span>START VISIT (SNAP PHOTO)</span></>}
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isProcessing}
+            className="w-full max-w-md bg-blue-600 active:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-xl flex items-center justify-center gap-2 transition-transform active:scale-95 disabled:opacity-70"
+          >
+            {isProcessing ? (
+              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div>
+            ) : (
+              <>
+                <Camera size={24} />
+                <span>START VISIT (SNAP PHOTO)</span>
+              </>
+            )}
           </button>
         </div>
       )}
 
       {/* Hidden File Input */}
-      <input type="file" accept="image/*" capture="environment" ref={fileInputRef} onChange={handlePhotoCapture} className="hidden" />
+      <input
+        type="file"
+        accept="image/*"
+        capture="environment"
+        ref={fileInputRef}
+        onChange={handlePhotoCapture}
+        className="hidden"
+      />
     </main>
   );
 }
