@@ -84,7 +84,13 @@ async function OutletData({ paramsPromise }: { paramsPromise: Promise<{ id: stri
     }
   }
 
-  return <VisitFlow outlet={outlet} nearbyOutletCount={nearbyOutletCount} />;
+  return (
+    <VisitFlow
+      outlet={outlet}
+      nearbyOutletCount={nearbyOutletCount}
+      readOnly={session.role === "manager"}
+    />
+  );
 }
 
 export default function OutletPage({ params }: { params: Promise<{ id: string }> }) {

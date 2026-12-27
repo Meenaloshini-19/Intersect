@@ -60,9 +60,11 @@ function formatShortMonth(monthStr: string): string {
 export default function VisitFlow({
   outlet,
   nearbyOutletCount,
+  readOnly = false,
 }: {
   outlet: VisitFlowOutlet;
   nearbyOutletCount: number;
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -283,7 +285,7 @@ export default function VisitFlow({
     nearbyOutletCount > 0 || outlet.latitude === null || outlet.longitude === null;
 
   return (
-    <main className="min-h-screen bg-slate-50 font-sans pb-24 lg:pb-12">
+    <main className={`min-h-screen bg-slate-50 font-sans ${readOnly ? "pb-12" : "pb-24 lg:pb-12"}`}>
       {/* Header */}
       <header className="bg-slate-900 text-white p-4 sticky top-0 z-50 shadow-md">
         <div className="max-w-6xl mx-auto flex items-center gap-3">
@@ -296,6 +298,11 @@ export default function VisitFlow({
               {outlet.ownerName} • {outlet.type}
             </p>
           </div>
+          {readOnly && (
+            <span className="hidden sm:inline-flex items-center text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-200 px-2.5 py-1 rounded-full shrink-0">
+              Read-only Inspection
+            </span>
+          )}
           <a
             href={`tel:${outlet.phone || ""}`}
             className="bg-blue-600 hover:bg-blue-500 p-2 rounded-full shadow-lg active:scale-95 transition-all shrink-0"
@@ -450,21 +457,23 @@ export default function VisitFlow({
                 </ul>
               </div>
 
-              {/* Desktop primary action button */}
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isProcessing}
-                className="hidden lg:flex w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-lg items-center justify-center gap-2 transition-colors disabled:opacity-70 cursor-pointer"
-              >
-                {isProcessing ? (
-                  <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div>
-                ) : (
-                  <>
-                    <Camera size={22} />
-                    <span>START VISIT (SNAP / UPLOAD PHOTO)</span>
-                  </>
-                )}
-              </button>
+              {/* Desktop primary action button (BDM only) */}
+              {!readOnly && (
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isProcessing}
+                  className="hidden lg:flex w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-lg items-center justify-center gap-2 transition-colors disabled:opacity-70 cursor-pointer"
+                >
+                  {isProcessing ? (
+                    <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div>
+                  ) : (
+                    <>
+                      <Camera size={22} />
+                      <span>START VISIT (SNAP / UPLOAD PHOTO)</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -609,8 +618,8 @@ export default function VisitFlow({
         )}
       </div>
 
-      {/* Mobile/Tablet Floating Action Button (Only on Cheat Sheet) */}
-      {step === "cheatsheet" && (
+      {/* Mobile/Tablet Floating Action Button (BDM only, Cheat Sheet step) */}
+      {!readOnly && step === "cheatsheet" && (
         <div className="lg:hidden fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-slate-100 to-transparent flex justify-center">
           <button
             onClick={() => fileInputRef.current?.click()}
@@ -629,15 +638,17 @@ export default function VisitFlow({
         </div>
       )}
 
-      {/* Hidden File Input */}
-      <input
-        type="file"
-        accept="image/*"
-        capture="environment"
-        ref={fileInputRef}
-        onChange={handlePhotoCapture}
-        className="hidden"
-      />
+      {/* Hidden File Input (BDM only) */}
+      {!readOnly && (
+        <input
+          type="file"
+          accept="image/*"
+          capture="environment"
+          ref={fileInputRef}
+          onChange={handlePhotoCapture}
+          className="hidden"
+        />
+      )}
     </main>
   );
 }
