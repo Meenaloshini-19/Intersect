@@ -1,0 +1,66 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model BDM {
+  code      String   @id
+  name      String
+  territory String
+  phone     String?
+  joined    DateTime?
+  outlets   Outlet[]
+}
+
+model Outlet {
+  code                String   @id
+  name                String
+  type                String
+  town                String
+  normalizedTerritory String
+  ownerName           String
+  phone               String?
+  onboarded           DateTime?
+  creditDays          String?
+  latitude            Float?
+  longitude           Float?
+  status              String
+
+  isVip               Boolean @default(false)
+  requiresCallFirst   Boolean @default(false)
+  isCollectionPending Boolean @default(false)
+  billingDropAlert    Boolean @default(false)
+
+  bdmCode             String?
+  bdm                 BDM?    @relation(fields: [bdmCode], references: [code])
+  
+  billingRecords      BillingRecord[]
+  visitLogs           VisitLog[]
+}
+
+model BillingRecord {
+  id         Int      @id @default(autoincrement())
+  outletCode String
+  month      String   
+  units      Int
+  value      Float
+  outlet     Outlet   @relation(fields: [outletCode], references: [code])
+}
+
+model VisitLog {
+  id         String   @id 
+  bdmCode    String
+  outletCode String
+  visitDate  DateTime
+  checkIn    String?
+  duration   Int?
+  purpose    String?
+  remarks    String?
+  photoData  String?  
+
+  outlet     Outlet   @relation(fields: [outletCode], references: [code])
+}
